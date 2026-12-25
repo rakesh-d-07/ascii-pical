@@ -1,104 +1,79 @@
-
-import cv2
-import pygame
-import numpy as np
 import sys
 
+import cv2
+import numpy as np
+import pygame
+
 # Settings
-IMAGE_PATH = "main.jpg"
-COLS = 140
-ASCII_CHARS = " .:-=+*#%@"
+IMAGE_PATH = sys.argv[1] if len(sys.argv) > 1 else "main1.jpg"
+ASCII_CHARS = " .:-=+*#%@"   # dark -> bright
+FONT_SIZE = 5                # smaller = more detail (try 4 to 8)
+SATURATION = 1.4             # colour strength (1.0 = original, 0 = white)
+BRIGHTNESS = 1.9             # lifts colours, since characters look dim
 
-# Initialize pygame
+img = cv2.imread(IMAGE_PATH)
+if img is None:
+    print("Error: Cannot open image:", IMAGE_PATH)
+    sys.exit(1)
+
 pygame.init()
-
-# Load font
-font = pygame.font.SysFont("Courier New", 10, bold=True)
+font = pygame.font.SysFont("Courier New", FONT_SIZE, bold=True)
 CELL_W = font.size("A")[0]
 CELL_H = font.get_linesize()
 
-# Load image
-frame = cv2.imread(IMAGE_PATH)
-
-if frame is None:
-    print("Error: Cannot open image!")
-    pygame.quit()
-    sys.exit()
-
-# Get image dimensions
-h, w = frame.shape[:2]
-
-# Calculate ASCII rows
-ROWS = int(COLS * h / w * CELL_W / CELL_H)
-
-# Convert image to grayscale
-gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-
-# Resize image
-small = cv2.resize(gray, (COLS, ROWS))
-
-# Normalize brightness
-small = cv2.normalize(
-    small, None, 0, 255, cv2.NORM_MINMAX
-)
-
-# Create fullscreen window
-screen = pygame.display.set_mode(
-    (0, 0), pygame.FULLSCREEN
-)
-
-pygame.display.set_caption("ASCII Image Viewer")
-
+screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+pygame.display.set_caption("ASCII Image")
 screen_w, screen_h = screen.get_size()
 
-# Calculate centered position
-image_w = COLS * CELL_W
-image_h = ROWS * CELL_H
+# Fit the image on screen without stretching it
+h, w = img.shape[:2]
+scale = min(screen_w / w, screen_h / h)
+COLS = max(1, int(w * scale / CELL_W))
+ROWS = max(1, int(h * scale / CELL_H))
+OX = (screen_w - COLS * CELL_W) // 2
+OY = (screen_h - ROWS * CELL_H) // 2
 
-offset_x = (screen_w - image_w) // 2
-offset_y = (screen_h - image_h) // 2
+# Brightness (strongest channel, so reds and blues do not fade out)
+gray = img.max(axis=2)
+small = cv2.resize(gray, (COLS, ROWS), interpolation=cv2.INTER_AREA)
+small = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(small)
+
+# One colour per character cell, taken from the image
+colors = cv2.resize(img, (COLS, ROWS), interpolation=cv2.INTER_AREA)
+hsv = cv2.cvtColor(colors, cv2.COLOR_BGR2HSV).astype(np.float32)
+hsv[..., 1] = np.clip(hsv[..., 1] * SATURATION, 0, 255)
+hsv[..., 2] = np.clip(hsv[..., 2] * BRIGHTNESS, 0, 255)
+colors = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+colors = (colors // 16) * 17  # fewer shades, so glyphs can be reused
 
 num_chars = len(ASCII_CHARS) - 1
+cache = {}
 
-# Display ASCII image
 screen.fill((0, 0, 0))
-
 for y in range(ROWS):
     for x in range(COLS):
-
-        brightness = small[y, x]
-
-        index = int(brightness / 255 * num_chars)
-
-        char = ASCII_CHARS[index]
-
-        if char != " ":
-            text = font.render(
-                char, True, (255, 255, 255)
-            )
-
-            screen.blit(
-                text,
-                (
-                    offset_x + x * CELL_W,
-                    offset_y + y * CELL_H
-                )
-            )
-
+        char = ASCII_CHARS[int(small[y, x]) * num_chars // 255]
+        if char == " ":
+            continue
+        key = (char, *colors[y, x].tolist())
+        if key not in cache:
+            cache[key] = font.render(char, True, key[1:])
+        screen.blit(cache[key], (OX + x * CELL_W, OY + y * CELL_H))
 pygame.display.flip()
 
-# Keep window open
+# Keep the image on screen until Esc (S saves it)
+clock = pygame.time.Clock()
 running = True
-
 while running:
     for event in pygame.event.get():
-
         if event.type == pygame.QUIT:
             running = False
-
-        if event.type == pygame.KEYDOWN:
+        elif event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 running = False
+            elif event.key == pygame.K_s:
+                pygame.image.save(screen, "ascii_art.png")
+                print("Saved ascii_art.png")
+    clock.tick(30)
 
 pygame.quit()
-sys.exit()

@@ -6,7 +6,6 @@ import sys
 
 # Settings
 VIDEO_PATH = "main.jpg"
-COLS = 140
 ASCII_CHARS = " .:-=+*#%@"
 
 # Initialize pygame
@@ -22,7 +21,6 @@ cap = cv2.VideoCapture(VIDEO_PATH)
 if not cap.isOpened():
     print("Error: Cannot open video!")
     sys.exit()
-
 fps = cap.get(cv2.CAP_PROP_FPS)
 if fps <= 0:
     fps = 30
@@ -34,15 +32,13 @@ if not ret:
     print("No frames found!")
     sys.exit()
 
-h, w = frame.shape[:2]
-
-ROWS = int(COLS * h / w * CELL_W / CELL_H)
-
-screen = pygame.display.set_mode(
-    (COLS * CELL_W, ROWS * CELL_H)
-)
+screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 
 pygame.display.set_caption("ASCII Video Player")
+
+screen_w, screen_h = screen.get_size()
+COLS = max(1, screen_w // CELL_W)
+ROWS = max(1, screen_h // CELL_H)
 
 clock = pygame.time.Clock()
 num_chars = len(ASCII_CHARS) - 1
